@@ -39,4 +39,6 @@ Command Telegram (khusus admin):
 - `/powerlama` — tekan tombol power lama 3 detik (kirim `l`)
 - `/kertas` — cek status sensor kertas (kirim `s`)
 
+Kalau notifikasi terbalik (kertas cukup dibilang habis atau sebaliknya), set `ESP32_SENSOR_INVERT=true` di `.env` dan restart bot. Tidak perlu compile ulang ESP32.
+
 Saat sensor mendeteksi kertas habis, bot otomatis mengirim notifikasi ke semua `ADMIN_IDS`, dan memberi kabar lagi saat kertas sudah diisi.
