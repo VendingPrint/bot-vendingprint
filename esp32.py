@@ -32,8 +32,10 @@ class Esp32Error(Exception):
 
 class Esp32Client:
     def __init__(self, port: str, baud: int,
-                 on_paper_change: Callable[[bool], Awaitable[None]]):
+                 on_paper_change: Callable[[bool], Awaitable[None]],
+                 invert_sensor: bool = False):
         self.port, self.baud = port, baud
+        self._invert = invert_sensor              # True = balik arti sensor di sisi bot
         self._on_paper_change = on_paper_change   # dipanggil dengan low=True/False
         self._ser: Optional[serial.Serial] = None
         self._write_lock = threading.Lock()
@@ -87,16 +89,21 @@ class Esp32Client:
         if line.startswith(">> Selesai"):
             self._done.set()
         elif "PERINGATAN: KERTAS MENIPIS" in up or "STATUS: KERTAS MENIPIS" in up:
-            self._set_paper(True, notify="PERINGATAN" in up)
+            self._set_paper(True)
         elif line == "Kertas cukup" or "STATUS: KERTAS CUKUP" in up:
-            self._set_paper(False, notify=line == "Kertas cukup")
+            self._set_paper(False)
 
-    def _set_paper(self, low: bool, notify: bool):
-        changed = self.paper_low != low
+    def _set_paper(self, low: bool):
+        if self._invert:
+            low = not low
+        prev = self.paper_low
         self.paper_low = low
         self._status_evt.set()
-        # Notifikasi hanya untuk perubahan nyata (bukan balasan 's' saat startup)
-        if notify and changed and self._loop:
+        # Peringatan "habis": kirim tiap status BERUBAH jadi habis (termasuk saat startup,
+        #   dari status belum diketahui, supaya kertas yang sudah habis sebelum bot jalan tetap terlapor).
+        # Kabar "terisi": hanya kalau sebelumnya memang diketahui habis (hindari
+        #   notifikasi palsu dari event yang selalu dikirim ESP32 saat boot).
+        if prev != low and (low or prev is True) and self._loop:
             asyncio.run_coroutine_threadsafe(self._on_paper_change(low), self._loop)
 
     def _write(self, ch: str):

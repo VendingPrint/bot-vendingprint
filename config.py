@@ -41,6 +41,10 @@ PRINTER_NAME = (os.getenv("PRINTER_NAME") or "").strip() or None
 # Kosongkan untuk menonaktifkan fitur ESP32.
 ESP32_PORT = (os.getenv("ESP32_PORT") or "").strip() or None
 ESP32_BAUD = _int("ESP32_BAUD", 115200)
+# Balik arti sensor kertas di sisi bot, tanpa compile ulang ESP32.
+# false = pesan "KERTAS MENIPIS" dari ESP32 berarti kertas habis (default).
+# true  = kebalikannya: "KERTAS MENIPIS" dianggap kertas cukup, dan sebaliknya.
+ESP32_SENSOR_INVERT = _bool("ESP32_SENSOR_INVERT", False)
 
 # ── Midtrans ────────────────────────────────────────────────
 MIDTRANS_SERVER_KEY = os.getenv("MIDTRANS_SERVER_KEY")

@@ -707,7 +707,8 @@ async def on_startup(app: Application):
 
     if config.ESP32_PORT:
         client = esp32.Esp32Client(config.ESP32_PORT, config.ESP32_BAUD,
-                                   lambda low: notify_paper(app, low))
+                                   lambda low: notify_paper(app, low),
+                                   invert_sensor=config.ESP32_SENSOR_INVERT)
         client.start(asyncio.get_running_loop())
         app.bot_data["esp32"] = client
     else:
