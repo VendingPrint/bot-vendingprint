@@ -20,6 +20,7 @@ from telegram.ext import (
 )
 
 import config
+import esp32
 from printer import check_printer, print_file, build_lp_command, CupsError, PrinterStatus
 from qris_card import render_qris_card
 from payment import MidtransClient, MidtransError, PAID_STATUSES, FAILED_STATUSES
@@ -167,6 +168,67 @@ async def printer_info(update: Update, context: ContextTypes.DEFAULT_TYPE):
             default = " (default)" if p.is_default else ""
             lines.append(f"{mark}<code>{esc(p.name)}</code>{default} — {p.state}\n   <code>{esc(p.uri or '-')}</code>")
     await update.message.reply_text("\n".join(lines), parse_mode=HTML)
+
+
+# ── ESP32: tombol power printer & sensor kertas ──────────────
+def is_admin(update: Update) -> bool:
+    return not config.ADMIN_IDS or update.effective_user.id in config.ADMIN_IDS
+
+
+async def _press(update: Update, context: ContextTypes.DEFAULT_TYPE, mode: str, label: str):
+    if not is_admin(update):
+        return
+    client = context.application.bot_data.get("esp32")
+    if client is None:
+        await update.message.reply_text("ESP32 belum dikonfigurasi (isi ESP32_PORT di .env).")
+        return
+    msg = await update.message.reply_text(f"⏳ {label}...")
+    try:
+        await asyncio.to_thread(client.press, mode)
+        await msg.edit_text(f"✅ {label} selesai.")
+    except esp32.Esp32Error as e:
+        await msg.edit_text(f"❌ Gagal: {esc(e)}", parse_mode=HTML)
+
+
+async def power_cepat(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await _press(update, context, esp32.PRESS_SHORT, "Menekan tombol power (singkat)")
+
+
+async def power_lama(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await _press(update, context, esp32.PRESS_LONG, "Menekan tombol power (lama, 3 detik)")
+
+
+async def kertas_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update):
+        return
+    client = context.application.bot_data.get("esp32")
+    if client is None:
+        await update.message.reply_text("ESP32 belum dikonfigurasi (isi ESP32_PORT di .env).")
+        return
+    try:
+        low = await asyncio.to_thread(client.refresh_status)
+    except esp32.Esp32Error as e:
+        await update.message.reply_text(f"❌ {esc(e)}", parse_mode=HTML)
+        return
+    text = {None: "❓ Status kertas belum diketahui.",
+            True: "⚠️ <b>Kertas habis/menipis!</b> Segera isi kertas.",
+            False: "✅ Kertas cukup."}[low]
+    await update.message.reply_text(text, parse_mode=HTML)
+
+
+async def notify_paper(app: Application, low: bool):
+    if low:
+        text = ("⚠️ <b>KERTAS HABIS / MENIPIS!</b>\nSensor mendeteksi kertas printer habis. "
+                "Segera isi ulang kertas.")
+    else:
+        text = "✅ Kertas sudah terisi kembali."
+    if not config.ADMIN_IDS:
+        log.warning("Notifikasi kertas tidak terkirim: ADMIN_IDS kosong")
+    for chat_id in config.ADMIN_IDS:
+        try:
+            await app.bot.send_message(chat_id, text, parse_mode=HTML)
+        except TelegramError as e:
+            log.warning("Gagal kirim notifikasi ke %s: %s", chat_id, e)
 
 
 # 1. Menerima Dokumen PDF -> Step 1 (Atur warna dokumen)
@@ -643,6 +705,14 @@ async def on_startup(app: Application):
         if time.time() - f.stat().st_mtime > 86400:
             delete_file(f)
 
+    if config.ESP32_PORT:
+        client = esp32.Esp32Client(config.ESP32_PORT, config.ESP32_BAUD,
+                                   lambda low: notify_paper(app, low))
+        client.start(asyncio.get_running_loop())
+        app.bot_data["esp32"] = client
+    else:
+        log.info("ESP32_PORT kosong: fitur servo & sensor kertas nonaktif")
+
     status = await get_printer_status()
     log.info("Mode: %s | Midtrans: %s", "DEVELOPMENT" if config.DEV_MODE else "PRODUKSI",
              "PRODUCTION" if config.MIDTRANS_IS_PRODUCTION else "SANDBOX")
@@ -677,6 +747,9 @@ if __name__ == "__main__":
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("printer", printer_info))
+    app.add_handler(CommandHandler("power", power_cepat))
+    app.add_handler(CommandHandler("powerlama", power_lama))
+    app.add_handler(CommandHandler("kertas", kertas_status))
     app.add_handler(conv_handler)
     app.add_handler(CallbackQueryHandler(payment_action, pattern=r"^(chk|cxl):"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, fallback_text))
