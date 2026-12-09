@@ -36,6 +36,12 @@ DEV_MODE = _bool("DEV_MODE", False)
 # (atau printer aktif pertama kalau default belum diset).
 PRINTER_NAME = (os.getenv("PRINTER_NAME") or "").strip() or None
 
+# ── ESP32 (servo tombol power + sensor kertas) ─────────────
+# Port serial ESP32 di STB, mis. /dev/ttyUSB0 atau /dev/ttyACM0 (cek: ls /dev/tty*).
+# Kosongkan untuk menonaktifkan fitur ESP32.
+ESP32_PORT = (os.getenv("ESP32_PORT") or "").strip() or None
+ESP32_BAUD = _int("ESP32_BAUD", 115200)
+
 # ── Midtrans ────────────────────────────────────────────────
 MIDTRANS_SERVER_KEY = os.getenv("MIDTRANS_SERVER_KEY")
 MIDTRANS_IS_PRODUCTION = _bool("MIDTRANS_IS_PRODUCTION", False)
